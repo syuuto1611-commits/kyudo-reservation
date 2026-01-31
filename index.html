@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="弓道予約">
+  <link rel="apple-touch-icon" href="icon.png">
+  
+  <title>弓道場予約</title>
+  <style>
+    /* --- 全体設定 --- */
+    body { font-family: -apple-system, BlinkMacSystemFont, Roboto, sans-serif; background: #f4f7f6; margin: 0; padding: 5px; overscroll-behavior: none; }
+    .hidden { display: none !important; }
+
+    /* --- カードデザイン --- */
+    .card { background: white; padding: 10px; border-radius: 8px; border: 1px solid #ccc; margin-bottom: 8px; position: relative; height: 110px; box-sizing: border-box; }
+    
+    #u-name { font-size: 13px; font-weight: bold; position: absolute; top: 10px; left: 10px; }
+
+    /* --- 右上のボタン群 (更新・Info) --- */
+    .header-btns { 
+      position: absolute; top: 10px; right: 10px; 
+      display: flex; gap: 10px; align-items: center; 
+    }
+    .icon-btn {
+      width: 28px; height: 28px; border-radius: 50%; border: none;
+      text-align: center; line-height: 28px; font-weight: bold; cursor: pointer; font-size: 16px;
+      display: flex; justify-content: center; align-items: center;
+    }
+    .reload-btn { background: #6c757d; color: white; }
+    .info-btn { background: #007bff; color: white; font-family: serif; }
+
+    /* --- フォーム --- */
+    .form-row { position: absolute; top: 42px; left: 10px; right: 10px; display: flex; gap: 5px; }
+    input, select { padding: 5px; border: 1px solid #333; box-sizing: border-box; font-size: 14px; border-radius: 4px; height: 32px; width: 100%; }
+    #res-date-display { flex: 1.2; text-align: center; background: #EDF2F7; color: #2B6CB0; font-weight: bold; }
+    #start-t, #end-t { flex: 1; }
+
+    /* --- 確定ボタン --- */
+    .btn-res { 
+      position: absolute; bottom: 10px; left: 10px; right: 10px;
+      background: #28a745; border: none; color: white; font-weight: bold; cursor: pointer; 
+      width: calc(100% - 20px); height: 32px; border-radius: 4px; font-size: 14px;
+    }
+    .btn-update { background: #ffc107 !important; color: #000 !important; }
+
+    /* --- 予約表 (横スクロール・7日表示) --- */
+    .table-container { 
+      background: white; 
+      height: calc(100vh - 130px); /* 画面下いっぱいまで */
+      border-top: 1px solid #000; border-left: 1px solid #000;
+      position: relative;
+      overflow: auto; /* 縦横スクロール */
+      -webkit-overflow-scrolling: touch; /* 慣性スクロール */
+      transform: translateZ(0); /* GPU加速 */
+    }
+    
+    table { 
+      width: 100%; 
+      min-width: 800px; /* ★7日間を見やすく広げる */
+      border-collapse: separate; border-spacing: 0; table-layout: fixed; 
+    }
+
+    th, td { 
+      height: 60px; /* ★タップしやすい大きさ */
+      padding: 0; margin: 0; box-sizing: border-box;
+      border-right: 1px solid #000; border-bottom: 1px solid #000; 
+      background-clip: padding-box; position: relative; 
+    }
+    
+    th { 
+      background: #eee; font-size: 10px; height: 40px; 
+      text-align: center; position: sticky; top: 0; z-index: 50; 
+    }
+    
+    /* 時間列 (固定) */
+    .time-col { 
+      width: 45px; 
+      text-align: center; background: #eee !important; font-weight: bold; font-size: 11px;
+      position: sticky; left: 0; z-index: 60; border-right: 1px solid #000; 
+    }
+    #th th:first-child { position: sticky; top: 0; left: 0; z-index: 70; background: #eee; }
+    
+    /* --- 予約バー --- */
+    .unified-res-bar { 
+      position: absolute; left: 0; width: 100%; box-sizing: border-box; z-index: 20; 
+      border-top: 1px solid #000; border-bottom: 1px solid #000; 
+      font-size: 10px; font-weight: bold; padding: 2px;
+      pointer-events: none; overflow: hidden;
+      display: flex; align-items: flex-start; justify-content: flex-start;
+      padding-right: 22%; white-space: nowrap; text-overflow: ellipsis; line-height: 1.2;
+    }
+    .request-style { position: absolute; right: 0; width: 20%; box-sizing: border-box; z-index: 35; background: #ffb347; border-left: 1px solid #000; pointer-events: none; }
+    .my-res-outline { position: absolute; left: 0; width: 100%; box-sizing: border-box; border: 3px solid #FFD700 !important; z-index: 40; pointer-events: auto; cursor: pointer; }
+    .personal { background: #add8e6; } 
+    .closed { background: #999999 !important; color: white; align-items: center; justify-content: center; padding-right: 0; }
+    .clickable { cursor: pointer; height: 100%; width: 100%; position: absolute; top: 0; left: 0; z-index: 5; }
+    
+    /* --- モーダル・その他 --- */
+    #modal-overlay, #edit-menu-overlay, #alert-overlay, #confirm-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 10000; display: flex; justify-content: center; align-items: center; backdrop-filter: blur(2px); }
+    .modal-content { background: white; padding: 20px; border-radius: 12px; width: 85%; max-width: 350px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+    .btn-row { display: flex; gap: 10px; justify-content: center; margin-top: 15px; }
+    .btn-row button { margin: 0; flex: 1; padding: 10px; border:none; border-radius:4px; font-weight:bold; color:white; }
+    #loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.9); z-index: 9999; display: flex; justify-content: center; align-items: center; }
+    .spinner { width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <div id="loading"><div class="spinner"></div></div>
+  <div id="alert-overlay" class="hidden"><div class="modal-content"><h3>通知</h3><p id="alert-msg"></p><button onclick="closeAlert()" style="background:#333;width:100%;padding:10px;color:white;border:none;border-radius:4px;">閉じる</button></div></div>
+  <div id="confirm-overlay" class="hidden"><div class="modal-content"><h3>確認</h3><p id="confirm-msg"></p><div class="btn-row"><button id="confirm-yes" style="background:#dc3545;">はい</button><button onclick="closeConfirm()" style="background:#6c757d;">いいえ</button></div></div></div>
+  <div id="edit-menu-overlay" class="hidden" onclick="closeEditMenu()"><div class="modal-content"><h3>操作</h3><div style="display:flex;flex-direction:column;gap:10px;"><button id="btn-edit-mode" style="background:#ffc107;color:black;padding:10px;border:none;border-radius:4px;">時間を変更</button><button id="btn-delete-mode" style="background:#dc3545;color:white;padding:10px;border:none;border-radius:4px;">削除する</button><button onclick="closeEditMenu()" style="background:#6c757d;color:white;padding:10px;border:none;border-radius:4px;">閉じる</button></div></div></div>
+  <div id="modal-overlay" class="hidden" onclick="closeHelp()"><div class="modal-content"><h3>使い方</h3><p>空き枠をタップして予約</p><div style="text-align:left;font-size:12px;"><span style="display:inline-block;width:12px;height:12px;background:#add8e6;margin-right:5px;"></span>青：予定(カギ)<br><span style="display:inline-block;width:12px;height:12px;background:#ffb347;margin-right:5px;"></span>橙：希望(一般)<br><span style="display:inline-block;width:12px;height:12px;background:#999999;margin-right:5px;"></span>灰：不可</div><button onclick="closeHelp()" style="width:100%;background:#007bff;color:white;border:none;padding:10px;margin-top:10px;border-radius:4px;">閉じる</button></div></div>
+
+  <div id="reg-page" class="card hidden" style="height:auto; text-align:center;">
+    <h3>部員ログイン</h3>
+    <p style="font-size:12px; color:gray;">初回のみ入力が必要です</p>
+    <input type="text" id="login-sid" placeholder="学籍番号（下4桁）" inputmode="numeric" style="margin-bottom:15px;">
+    <button onclick="login()" style="width:100%; padding:10px; background:#333; color:white; border:none; border-radius:4px;">ログイン</button>
+  </div>
+
+  <div id="main-page" class="hidden">
+    <div class="card">
+      <div id="u-name"></div>
+      <div class="header-btns">
+        <button class="icon-btn reload-btn" onclick="reloadRes()">↻</button>
+        <div class="icon-btn info-btn" onclick="openHelp()">i</div>
+      </div>
+      <div class="form-row">
+        <input type="text" id="res-date-display" readonly>
+        <select id="start-t"></select>
+        <select id="end-t"></select>
+      </div>
+      <button class="btn-res" onclick="add()">予約を確定</button>
+    </div>
+    <div class="table-container">
+      <table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table>
+    </div>
+  </div>
+
+<script>
+  // ▼▼▼ あなたのGASのURLに書き換えてください ▼▼▼
+  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzkmoy7CDtPUzKkVqFiFkHt28Y8gWhZvHvn8Oddpy1tJIOzRWPw14KQDsNAXMqwfBCH/exec'; 
+  // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+  let me = null, resList = [];
+  let editModeId = null, tempEditData = null, confirmCallback = null;
+  const startH = 9, endH = 21, hPx = 60; // 高さ60px
+
+  // --- ログイン・初期化 ---
+  window.onload = checkLogin;
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+
+  async function checkLogin() {
+    const savedId = localStorage.getItem('kyudo_sid');
+    if (savedId) {
+      toggleLoading(true);
+      const data = await callGAS({ action: 'loginBySid', sid: savedId });
+      if (data.userData) {
+        me = data.userData;
+        resList = data.reservations || [];
+        showMain();
+      } else {
+        localStorage.removeItem('kyudo_sid');
+        document.getElementById('reg-page').classList.remove('hidden');
+        toggleLoading(false);
+      }
+    } else {
+      document.getElementById('reg-page').classList.remove('hidden');
+      toggleLoading(false);
+    }
+  }
+
+  async function login() {
+    const sid = document.getElementById('login-sid').value;
+    if(!sid) return showMsg("番号を入力してください");
+    toggleLoading(true);
+    const data = await callGAS({ action: 'loginBySid', sid: sid });
+    if (data.userData) {
+      me = data.userData;
+      localStorage.setItem('kyudo_sid', sid);
+      resList = data.reservations || [];
+      showMain();
+    } else {
+      showMsg("見つかりません。番号を確認するか、スプレッドシートに登録してください。");
+      toggleLoading(false);
+    }
+  }
+
+  // --- 機能系 ---
+  async function callGAS(params) {
+    try {
+      const res = await fetch(`${GAS_URL}?${new URLSearchParams(params)}`);
+      return await res.json();
+    } catch(e) {
+      throw new Error("通信エラー");
+    }
+  }
+
+  function toggleLoading(show) { document.getElementById('loading').style.display = show ? "flex" : "none"; }
+  function showMsg(msg) { document.getElementById('alert-msg').innerText = msg; document.getElementById('alert-overlay').classList.remove('hidden'); }
+  function closeAlert() { document.getElementById('alert-overlay').classList.add('hidden'); }
+  function showConfirm(msg, cb) { document.getElementById('confirm-msg').innerText = msg; confirmCallback = cb; document.getElementById('confirm-overlay').classList.remove('hidden'); }
+  document.getElementById('confirm-yes').onclick = () => { document.getElementById('confirm-overlay').classList.add('hidden'); if(confirmCallback) confirmCallback(); };
+  function closeConfirm() { document.getElementById('confirm-overlay').classList.add('hidden'); confirmCallback = null; }
+  function openHelp() { document.getElementById('modal-overlay').classList.remove('hidden'); }
+  function closeHelp() { document.getElementById('modal-overlay').classList.add('hidden'); }
+  function closeEditMenu() { document.getElementById('edit-menu-overlay').classList.add('hidden'); }
+
+  function showMain() {
+    toggleLoading(false);
+    document.getElementById('reg-page').classList.add('hidden');
+    document.getElementById('main-page').classList.remove('hidden');
+    const roleStatus = (me.role === 'カギ') ? '<span style="color:green;font-size:12px;margin-left:5px;">[権限あり]</span>' : '';
+    document.getElementById('u-name').innerHTML = me.name + roleStatus;
+    document.getElementById('res-date-display').value = getJstDate().replace(/-/g,'/');
+    render();
+  }
+
+  async function reloadRes() {
+    toggleLoading(true);
+    const data = await callGAS({ action: 'loginBySid', sid: me.sid }); // 再ログインでデータ更新
+    if(data.reservations) resList = data.reservations;
+    render();
+    toggleLoading(false);
+  }
+
+  function render() {
+    const th = document.getElementById('th'), tb = document.getElementById('tb');
+    th.innerHTML = '<th class="time-col"></th>'; tb.innerHTML = '';
+    const days = [], labels = ["日","月","火","水","木","金","土"];
+    
+    // 7日間表示
+    for(let i=0; i<7; i++){
+      let d = new Date(); d.setDate(d.getDate() + i);
+      const s = getJstDate(i); days.push(s);
+      th.insertAdjacentHTML('beforeend', `<th>${d.getMonth()+1}/${d.getDate()}<br>(${labels[d.getDay()]})</th>`);
+    }
+
+    for (let h = startH; h < endH; h++) {
+      let r = `<tr><td class="time-col">${h}:00</td>`;
+      days.forEach(d => { r += `<td id="c-${d}-${h}"><div class="clickable" onclick="setTime('${d}',${h})"></div></td>`; });
+      tb.insertAdjacentHTML('beforeend', r + '</tr>');
+    }
+    
+    days.forEach(date => {
+      const dayRes = resList.filter(r => r[4] === date).map(r => {
+        const s = r[5].split(':').map(Number), e = r[6].split(':').map(Number);
+        return { ...r, sVal: s[0] + s[1]/60, eVal: e[0] + e[1]/60 };
+      });
+      dayRes.forEach(res => {
+        const cell = document.getElementById(`c-${date}-${Math.floor(res.sVal)}`);
+        if (!cell) return;
+        
+        const isClosed = res[3] === "道場使用不可";
+        const isMe = (res[3] === me.name);
+        
+        if (res[1] === '予定' || isClosed) {
+          const bar = document.createElement('div');
+          bar.className = `unified-res-bar ${isClosed ? 'closed' : 'personal'}`;
+          bar.style.height = ((res.eVal - res.sVal) * hPx) + "px";
+          bar.style.top = ((res.sVal % 1) * hPx) + "px";
+          if (isClosed) bar.style.zIndex = "30";
+          bar.innerText = isClosed ? "使用不可" : res[3];
+          cell.appendChild(bar);
+        } else if (res[1] === '希望') {
+          const el = document.createElement('div');
+          el.className = 'request-style';
+          el.style.height = ((res.eVal - res.sVal) * hPx) + "px";
+          el.style.top = ((res.sVal % 1) * hPx) + "px";
+          cell.appendChild(el);
+        }
+        
+        if (isMe) {
+          const outline = document.createElement('div');
+          outline.className = 'my-res-outline';
+          outline.style.height = ((res.eVal - res.sVal) * hPx) + "px";
+          outline.style.top = ((res.sVal % 1) * hPx) + "px";
+          outline.onclick = (e) => { e.stopPropagation(); openEditMenu(date, res[5], res[6], res[0]); };
+          cell.appendChild(outline);
+        }
+      });
+    });
+  }
+
+  function setTime(dStr, h, startT, endT, resId) {
+    document.getElementById('res-date-display').value = dStr.replace(/-/g,'/');
+    const btn = document.querySelector('.btn-res');
+    if (resId) {
+      editModeId = resId;
+      document.getElementById('start-t').value = startT;
+      document.getElementById('end-t').value = endT;
+      btn.innerText = "修正（保存）";
+      btn.classList.add('btn-update');
+    } else {
+      editModeId = null;
+      document.getElementById('start-t').value = h.toString().padStart(2,'0') + ":00";
+      let eh = h + 1;
+      document.getElementById('end-t').value = (eh > endH ? endH : eh).toString().padStart(2,'0') + ":00";
+      btn.innerText = "予約を確定";
+      btn.classList.remove('btn-update');
+    }
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+
+  async function add() {
+    const dStr = document.getElementById('res-date-display').value.replace(/\//g,'-'), 
+          s = document.getElementById('start-t').value, e = document.getElementById('end-t').value;
+    if(s >= e) return showMsg("時間が正しくありません");
+    toggleLoading(true);
+    if (editModeId) { await callGAS({ action: 'deleteRes', id: editModeId }); editModeId = null; }
+    await callGAS({ action: 'saveRes', name: me.name, role: me.role, date: dStr, start: s, end: e });
+    reloadRes();
+  }
+
+  function getJstDate(offset = 0) {
+    const d = new Date(); d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+
+  (function init(){
+    const s = document.getElementById('start-t'), e = document.getElementById('end-t');
+    for (let h = startH; h <= endH; h++) {
+      ['00', '30'].forEach(m => {
+        const t = `${h.toString().padStart(2,'0')}:${m}`;
+        s.add(new Option(t, t)); e.add(new Option(t, t));
+      });
+    }
+  })();
+</script>
+</body>
+</html>
